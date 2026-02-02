@@ -1,35 +1,44 @@
 package com.tub.ise.coordinatorservice.service;
 
 
-
 import com.tub.ise.commondtos.ServiceRequest;
 import com.tub.ise.commondtos.ServiceResponse;
-import com.tub.ise.coordinatorservice.config.FeignConfig;
-import org.springframework.cloud.openfeign.FeignClient;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.stereotype.Service;
 
-@FeignClient(
-        name = "aggregation-service",
-        url = "${service.aggregation.url}",
-        configuration = FeignConfig.class
-)
-public interface AggregationServiceClient extends ServiceClient {
+@Service
+public class AggregationServiceClient implements ServiceClient {
 
-    @Override
-    @PostMapping("/aggregate")
-    ServiceResponse processNormal(@RequestBody ServiceRequest request);
+    private final AggregationIngestClient ingestClient;
+    private final AggregationServingClient servingClient;
 
-    @Override
-    @PostMapping("/flaky-aggregate")
-    ServiceResponse processFlaky(@RequestBody ServiceRequest request);
+    public AggregationServiceClient(
+            AggregationIngestClient ingestClient,
+            AggregationServingClient servingClient) {
+        this.ingestClient = ingestClient;
+        this.servingClient = servingClient;
+    }
 
     @Override
-    @PostMapping("/slow-aggregate")
-    ServiceResponse processSlow(@RequestBody ServiceRequest request);
+    public ServiceResponse processNormal(ServiceRequest request) {
+        ingestClient.ingest(request);
+        return servingClient.aggregate(request);
+    }
 
-    //for non-valid path test scenario
     @Override
-    @PostMapping("/block-aggregate")
-    ServiceResponse processBlock(@RequestBody ServiceRequest request);
+    public ServiceResponse processFlaky(ServiceRequest request) {
+        ingestClient.ingestFlaky(request);
+        return servingClient.aggregate(request);
+    }
+
+    @Override
+    public ServiceResponse processSlow(ServiceRequest request) {
+        ingestClient.ingestSlow(request);
+        return servingClient.aggregate(request);
+    }
+
+    @Override
+    public ServiceResponse processBlock(ServiceRequest request) {
+        ingestClient.ingestBlock(request);
+        return servingClient.aggregate(request);
+    }
 }

@@ -13,7 +13,7 @@ WORKDIR /build/coordinator-service
 RUN mvn clean package -DskipTests
 
 # Run stage
-FROM openjdk:17-jdk-slim
+FROM eclipse-temurin:17-jdk
 WORKDIR /app
 COPY --from=build /build/coordinator-service/target/coordinator-service-*.jar /app/coordinator-service.jar
 EXPOSE 8080

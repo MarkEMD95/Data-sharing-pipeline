@@ -13,10 +13,11 @@
       }
     },
     {
-      "service": "anonymization",
+      "service": "aggregation",
       "config": {
-        "fields": ["authorfirstname","authorlastname","ocrresult"],
-        "method" : "mask"
+        "group_by": "firsteditionpublicationplace",
+        "operation": "count",
+        "field": "title"
       }
     }
   ]

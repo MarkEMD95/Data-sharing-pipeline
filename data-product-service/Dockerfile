@@ -13,7 +13,7 @@ WORKDIR /build/data-product-service
 RUN mvn clean package -DskipTests
 
 # Run stage
-FROM openjdk:17-jdk-slim
+FROM eclipse-temurin:17-jdk
 WORKDIR /app
 COPY --from=build /build/data-product-service/target/data-product-service-*.jar /app/data-product-service.jar
 EXPOSE 8089

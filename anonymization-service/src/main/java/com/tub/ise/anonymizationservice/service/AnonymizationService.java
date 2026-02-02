@@ -6,6 +6,7 @@ import org.springframework.stereotype.Service;
 
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 @Service
 public class AnonymizationService {
@@ -22,7 +23,7 @@ public class AnonymizationService {
 
         return data.stream()
                 .map(item -> anonymizeItem(item, fields, method))
-                .toList();
+                .collect(Collectors.toList());
     }
 
     private Map<String, Object> anonymizeItem(Map<String, Object> item, List<String> fields, String method) {

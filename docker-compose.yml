@@ -1,36 +1,149 @@
 version: '3.8'
 
 services:
-  filter-service:
-    build: ./filter-service
-    ports: ["8081:8081"]
-    platform: linux/arm64
+  # --- Kafka for Lambda ---
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.7.7
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    ports:
+      - "2181:2181"
 
-  aggregation-service:
-    build: ./aggregation-service
-    ports: ["8082:8082"]
-    platform: linux/arm64
+  kafka:
+    image: confluentinc/cp-kafka:7.7.7
+    depends_on:
+      - zookeeper
+    ports:
+      - "9092:9092"
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+
+      # Single-node dev settings
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+
+      # Networking
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+
+  # --- Existing pipeline services ---
+  filter-service:
+    build:
+      context: .
+      dockerfile: filter-service/Dockerfile
+    ports: ["8081:8081"]
 
   anonymization-service:
-    build: ./anonymization-service
+    build:
+      context: .
+      dockerfile: anonymization-service/Dockerfile
     ports: ["8083:8083"]
-    platform: linux/arm64
-
 
   formatting-service:
-    build: ./formatting-service
+    build:
+      context: .
+      dockerfile: formatting-service/Dockerfile
     ports: ["8084:8084"]
-    platform: linux/arm64
 
+  # --- Lambda aggregation bounded context ---
+  aggregation-serving:
+    build:
+      context: .
+      dockerfile: aggregation-service/aggregation-serving/Dockerfile
+    ports: ["8082:8082"]
+    environment:
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      AGGREGATION_KAFKA_TOPIC: aggregation-events
+
+      # View endpoints (serving -> stream/batch)
+      SERVICE_STREAM_URL: http://aggregation-stream:8086
+      SERVICE_BATCH_URL: http://aggregation-batch:8087
+    depends_on:
+      - kafka
+      - aggregation-stream
+      - aggregation-batch
+
+  aggregation-ingest:
+    build:
+      context: .
+      dockerfile: aggregation-service/aggregation-ingest/Dockerfile
+    ports: ["808:8088"]
+    environment:
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      AGGREGATION_KAFKA_TOPIC: aggregation-events
+    depends_on:
+      - kafka
+
+  aggregation-stream:
+    build:
+      context: .
+      dockerfile: aggregation-service/aggregation-stream/Dockerfile
+    ports: ["8086:8086"]
+    environment:
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      AGGREGATION_KAFKA_TOPIC: aggregation-events
+    depends_on:
+      - kafka
+
+  aggregation-batch:
+    build:
+      context: .
+      dockerfile: aggregation-service/aggregation-batch/Dockerfile
+    ports: ["8087:8087"]
+    environment:
+      # If batch later replays Kafka or needs topic info:
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      AGGREGATION_KAFKA_TOPIC: aggregation-events
+
+      # recompute interval (ms) if you implemented it
+      BATCH_RECOMPUTE_MS: 60000
+    depends_on:
+      - kafka
 
   coordinator:
-    build: ./coordinator-service
+    build:
+      context: .
+      dockerfile: coordinator-service/Dockerfile
     ports: ["8080:8080"]
-    platform: linux/arm64
     volumes:
-      - ./config:/app/config  # Mount config files
+      - ./config:/app/config
+    environment:
+      SERVICE_FILTER_URL: http://filter-service:8081
+      SERVICE_ANONYMIZATION_URL: http://anonymization-service:8083
+      SERVICE_FORMATTING_URL: http://formatting-service:8084
+      SERVICE_AGGREGATION_INGEST_URL: http://aggregation-ingest:8088
+      SERVICE_AGGREGATION_SERVING_URL: http://aggregation-serving:8082
     depends_on:
       - filter-service
-      - aggregation-service
       - anonymization-service
       - formatting-service
+      - aggregation-serving
+      - aggregation-ingest
+      - data-product-service
+
+  data-product-service:
+    build:
+      context: .
+      dockerfile: data-product-service/Dockerfile
+    ports:
+      - "8089:8089"
+    environment:
+      AUTH_URL: "http://authentication-service:8085/auth/validate"
+    networks:
+      default:
+        aliases:
+          - data-product-service.default
+
+  auth-service:
+    build:
+      context: .
+      dockerfile: authentication-service/Dockerfile
+    ports:
+      - "8085:8085"
+    networks:
+      default:
+        aliases:
+          - auth-service.default 
