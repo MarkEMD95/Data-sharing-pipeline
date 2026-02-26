@@ -60,11 +60,9 @@ services:
 
       # View endpoints (serving -> stream/batch)
       SERVICE_STREAM_URL: http://aggregation-stream:8086
-      SERVICE_BATCH_URL: http://aggregation-batch:8087
     depends_on:
       - kafka
       - aggregation-stream
-      - aggregation-batch
 
   aggregation-ingest:
     build:
@@ -85,21 +83,6 @@ services:
     environment:
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       AGGREGATION_KAFKA_TOPIC: aggregation-events
-    depends_on:
-      - kafka
-
-  aggregation-batch:
-    build:
-      context: .
-      dockerfile: aggregation-service/aggregation-batch/Dockerfile
-    ports: ["8087:8087"]
-    environment:
-      # If batch later replays Kafka or needs topic info:
-      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
-      AGGREGATION_KAFKA_TOPIC: aggregation-events
-
-      # recompute interval (ms) if you implemented it
-      BATCH_RECOMPUTE_MS: 60000
     depends_on:
       - kafka
 

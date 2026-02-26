@@ -38,4 +38,64 @@ public class AggregationIngestController {
         // fire-and-forget
         return ResponseEntity.accepted().build();
     }
+
+       @PostMapping("/ingest")
+    public ResponseEntity<Void> ingestFlaky(@RequestBody ServiceRequest request) {
+
+        long now = System.currentTimeMillis();
+
+        request.getData().forEach(item -> {
+            AggregationEvent event = new AggregationEvent(
+                    1,                              // eventVersion
+                    UUID.randomUUID().toString(),   // eventId
+                    now,                            // event timestamp
+                    request.getConfig(),            // aggregation config
+                    item                            // single data item
+            );
+            producer.send(event);
+        });
+
+        // fire-and-forget
+        return ResponseEntity.accepted().build();
+    }
+
+       @PostMapping("/ingest")
+    public ResponseEntity<Void> ingestSlow(@RequestBody ServiceRequest request) {
+
+        long now = System.currentTimeMillis();
+
+        request.getData().forEach(item -> {
+            AggregationEvent event = new AggregationEvent(
+                    1,                              // eventVersion
+                    UUID.randomUUID().toString(),   // eventId
+                    now,                            // event timestamp
+                    request.getConfig(),            // aggregation config
+                    item                            // single data item
+            );
+            producer.send(event);
+        });
+
+        // fire-and-forget
+        return ResponseEntity.accepted().build();
+    }
+
+       @PostMapping("/ingest")
+    public ResponseEntity<Void> ingestBlock(@RequestBody ServiceRequest request) {
+
+        long now = System.currentTimeMillis();
+
+        request.getData().forEach(item -> {
+            AggregationEvent event = new AggregationEvent(
+                    1,                              // eventVersion
+                    UUID.randomUUID().toString(),   // eventId
+                    now,                            // event timestamp
+                    request.getConfig(),            // aggregation config
+                    item                            // single data item
+            );
+            producer.send(event);
+        });
+
+        // fire-and-forget
+        return ResponseEntity.accepted().build();
+    }
 }

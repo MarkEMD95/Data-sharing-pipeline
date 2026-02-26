@@ -1,4 +1,4 @@
-package com.tub.ise.job;
+package com.tub.ise.batch;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.tub.ise.event.AggregationEvent;
@@ -12,10 +12,9 @@ import org.springframework.stereotype.Component;
 
 import java.time.Duration;
 import java.util.*;
-import java.util.concurrent.ConcurrentHashMap;
 
 @Component
-public class BatchAggregateJob {
+public class AggregationBatchReplay {
 
     private final BatchViewStore batchViewStore;
     private final ObjectMapper mapper;
@@ -40,7 +39,7 @@ public class BatchAggregateJob {
     @Value("${batch.kafka.max.empty.polls:3}")
     private int maxEmptyPolls;
 
-    public BatchAggregateJob(BatchViewStore batchViewStore, ObjectMapper mapper) {
+    public AggregationBatchReplay(BatchViewStore batchViewStore, ObjectMapper mapper) {
         this.batchViewStore = batchViewStore;
         this.mapper = mapper;
     }
@@ -127,6 +126,7 @@ public class BatchAggregateJob {
                                 st.min = Math.min(st.min, v);
                                 st.max = Math.max(st.max, v);
                             }
+                            
                         }
                         return st;
                     });

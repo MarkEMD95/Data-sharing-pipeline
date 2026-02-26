@@ -21,7 +21,6 @@
     <!-- lambda services -->
     <module>aggregation-ingest</module>
     <module>aggregation-stream</module>
-    <module>aggregation-batch</module>
     <module>aggregation-serving</module>
   </modules>
 
