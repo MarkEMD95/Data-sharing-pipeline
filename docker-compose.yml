@@ -83,6 +83,7 @@ services:
     environment:
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       AGGREGATION_KAFKA_TOPIC: aggregation-events
+      BATCH_RECOMPUTE_MS: 60000
     depends_on:
       - kafka
 

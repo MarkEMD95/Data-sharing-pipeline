@@ -39,7 +39,7 @@ public class AggregationIngestController {
         return ResponseEntity.accepted().build();
     }
 
-       @PostMapping("/ingest")
+       @PostMapping("/ingest-flaky")
     public ResponseEntity<Void> ingestFlaky(@RequestBody ServiceRequest request) {
 
         long now = System.currentTimeMillis();
@@ -59,7 +59,7 @@ public class AggregationIngestController {
         return ResponseEntity.accepted().build();
     }
 
-       @PostMapping("/ingest")
+       @PostMapping("/ingest-slow")
     public ResponseEntity<Void> ingestSlow(@RequestBody ServiceRequest request) {
 
         long now = System.currentTimeMillis();
@@ -79,7 +79,7 @@ public class AggregationIngestController {
         return ResponseEntity.accepted().build();
     }
 
-       @PostMapping("/ingest")
+       @PostMapping("/ingest-block")
     public ResponseEntity<Void> ingestBlock(@RequestBody ServiceRequest request) {
 
         long now = System.currentTimeMillis();
