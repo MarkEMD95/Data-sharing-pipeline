@@ -1,9 +1,7 @@
 package com.tub.ise.coordinatorservice.service;
 
-
-
-
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.tub.ise.commondtos.FileProcessingHelper;
 import com.tub.ise.commondtos.ServiceRequest;
 import com.tub.ise.commondtos.ServiceResponse;
 import com.tub.ise.coordinatorservice.config.PipelineConfig;
@@ -18,92 +16,52 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
 
-import java.io.File;
 import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Paths;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
 @Service
 public class PipelineOrchestrator {
 
-//    private final ServiceClientFactory serviceClientFactory;
-//
-//    @Autowired
-//    public PipelineOrchestrator(ServiceClientFactory serviceClientFactory) {
-//        this.serviceClientFactory = serviceClientFactory;
-//    }
-
-//    public PipelineResponse executePipeline(PipelineRequest request) {
-//        PipelineResponse response = new PipelineResponse();
-//        List<PipelineResponse.StepResult> stepResults = new ArrayList<>();
-//        Object currentData = request.getInputData();
-//
-//        for (PipelineStep step : request.getSteps()) {
-//            PipelineResponse.StepResult stepResult = new PipelineResponse.StepResult();
-//            stepResult.setServiceName(step.getServiceName());
-//
-//            try {
-//                ServiceClient client = serviceClientFactory.getClient(step.getServiceName());
-//                ServiceRequest serviceRequest = new ServiceRequest();
-//                serviceRequest.setData((List<Map<String, Object>>) currentData);
-//                serviceRequest.setConfig(step.getConfig());
-//
-//                ServiceResponse serviceResponse = client.process(serviceRequest);
-//                currentData = serviceResponse.getProcessedData();
-//
-//                stepResult.setStatus("SUCCESS");
-//            } catch (Exception e) {
-//                stepResult.setStatus("FAILED");
-//                stepResult.setMessage(e.getMessage());
-//                break;
-//            } finally {
-//                stepResults.add(stepResult);
-//            }
-//        }
-//
-//        response.setResult(currentData);
-//        response.setStepResults(stepResults);
-//        return response;
-//    }
-   private final ServiceClientFactory clientFactory;
+    private final ServiceClientFactory clientFactory;
     private final ResourceLoader resourceLoader;
     private final ObjectMapper objectMapper;
+    private final NonexistentServiceClient nonexistentServiceClient;
+    private final AggregationIngestClient aggregationIngestClient;
+    private final FileProcessingHelper fileHelper;
 
     @Autowired
-    private  RestTemplate restTemplate;
-
-    private final NonexistentServiceClient nonexistentServiceClient;
+    private RestTemplate restTemplate;
 
     public PipelineOrchestrator(ServiceClientFactory clientFactory,
                                 ResourceLoader resourceLoader,
-                                ObjectMapper objectMapper, NonexistentServiceClient nonexistentServiceClient) {
+                                ObjectMapper objectMapper,
+                                NonexistentServiceClient nonexistentServiceClient,
+                                AggregationIngestClient aggregationIngestClient) {
         this.clientFactory = clientFactory;
         this.resourceLoader = resourceLoader;
         this.objectMapper = objectMapper;
         this.nonexistentServiceClient = nonexistentServiceClient;
+        this.aggregationIngestClient = aggregationIngestClient;
+        this.fileHelper = new FileProcessingHelper(objectMapper, "output");
     }
 
     public void executePipelineInputFile(PipelineConfig pipelineConfig) {
         try {
-            // Read input data
             Resource inputResource = resourceLoader.getResource(pipelineConfig.getInputFile());
             List<Map<String, Object>> inputData = objectMapper.readValue(
                     inputResource.getInputStream(),
-                    objectMapper.getTypeFactory().constructCollectionType(List.class, Map.class)
-            );
+                    objectMapper.getTypeFactory().constructCollectionType(List.class, Map.class));
 
-            // Process each step
-            Object currentData = inputData;
-            for (PipelineStepConfig step : pipelineConfig.getSteps()) {
-                ServiceRequest request = new ServiceRequest((List<Map<String, Object>>) currentData, step.getConfig());
-                ServiceResponse response = processStepWithMode(step, request, pipelineConfig.getProcessingMode());
-                currentData = response.getProcessedData();
-            }
+            // Write initial data to disk — first step receives a filePath
+            String currentFilePath = fileHelper.writeOutputFile(
+                    "input_" + pipelineConfig.getName(), inputData);
 
+            currentFilePath = executeSteps(pipelineConfig, currentFilePath);
 
-            savePipelineOutput(pipelineConfig,currentData);
+            System.out.println("Pipeline complete: " + pipelineConfig.getName()
+                    + " | final output: " + currentFilePath);
 
         } catch (IOException e) {
             throw new RuntimeException("Pipeline execution failed", e);
@@ -113,42 +71,29 @@ public class PipelineOrchestrator {
     public void executePipelineInputUrl(PipelineConfig pipelineConfig) {
         try {
             Thread.sleep(3000);
-            String url = pipelineConfig.getInputFile(); // e.g. "…/all.json"
             HttpHeaders headers = new HttpHeaders();
             headers.set("User-Agent", "Mozilla/5.0");
             HttpEntity<String> entity = new HttpEntity<>(headers);
 
-            ResponseEntity<String> jsonData = restTemplate.exchange(url, HttpMethod.GET, entity, String.class);
+            ResponseEntity<String> jsonData = restTemplate.exchange(
+                    pipelineConfig.getInputFile(), HttpMethod.GET, entity, String.class);
 
-            // Read the top-level map
             Map<String, Object> jsonMap = objectMapper.readValue(jsonData.getBody(), Map.class);
-
-            // Get the "index" array inside the map
             Object indexObj = jsonMap.get("index");
-            System.out.print("The Response From URL");
-
-            if (!(indexObj instanceof List)) {
-                throw new RuntimeException("Expected 'index' to be a list");
-            }
+            if (!(indexObj instanceof List)) throw new RuntimeException("Expected 'index' to be a list");
 
             @SuppressWarnings("unchecked")
             List<Map<String, Object>> inputData = (List<Map<String, Object>>) indexObj;
-            System.out.print("The InputData From URL");
 
-            // Process each step
-            Object currentData = inputData;
-            for (PipelineStepConfig step : pipelineConfig.getSteps()) {
-                System.out.print("Executing the Step:" + step.getService());
-                ServiceRequest request = new ServiceRequest((List<Map<String, Object>>) currentData, step.getConfig());
-                ServiceResponse response = processStepWithMode(step, request, pipelineConfig.getProcessingMode());
-                if(step.getService().equalsIgnoreCase("formatting")) {
-                    currentData = response.getProcessedDataString();
-                    }else{
-                currentData = response.getProcessedData();
-                }
-            }
+            // Write fetched data to disk — first step receives a filePath
+            String currentFilePath = fileHelper.writeOutputFile(
+                    "input_" + pipelineConfig.getName(), inputData);
 
-           savePipelineOutput(pipelineConfig,currentData);
+            currentFilePath = executeSteps(pipelineConfig, currentFilePath);
+
+            System.out.println("Pipeline complete: " + pipelineConfig.getName()
+                    + " | final output: " + currentFilePath);
+
         } catch (IOException e) {
             throw new RuntimeException("Pipeline execution failed", e);
         } catch (InterruptedException e) {
@@ -156,44 +101,101 @@ public class PipelineOrchestrator {
         }
     }
 
+    // -------------------------------------------------------------------------
+    // Execute all steps in declared order, threading filePath through each one.
+    //
+    // Each step receives:
+    //   - request.data        = current in-memory data (for backward compat)
+    //   - request.metadata    = { filePath: <path to current output file> }
+    //   - request.config      = step-specific config
+    //
+    // Each step returns a ServiceResponse with metadata.filePath pointing to
+    // the file it wrote. The orchestrator threads this into the next step.
+    //
+    // Special case: "aggregation" step triggers aggregation-ingest which fans
+    // out to both stream (Kafka) and batch (file) pipelines in parallel.
+    // -------------------------------------------------------------------------
+    private String executeSteps(PipelineConfig pipelineConfig, String initialFilePath) throws IOException {
+        String currentFilePath = initialFilePath;
+        String processingMode = pipelineConfig.getProcessingMode();
 
+        for (PipelineStepConfig step : pipelineConfig.getSteps()) {
+            System.out.println("Executing step: " + step.getService()
+                    + " | input: " + currentFilePath);
+
+            if ("aggregation".equalsIgnoreCase(step.getService())) {
+                // Fan-out: stream + batch triggered via aggregation-ingest
+                currentFilePath = triggerIngest(currentFilePath, step.getConfig(), processingMode);
+
+            } else {
+                // Standard step: filter, anonymization, formatting, or any future service
+                List<Map<String, Object>> currentData = fileHelper.readInputFile(currentFilePath);
+
+                Map<String, String> metadata = new HashMap<>();
+                metadata.put("filePath", currentFilePath);
+
+                ServiceRequest request = new ServiceRequest(currentData, step.getConfig(), metadata);
+                ServiceResponse response = processStepWithMode(step, request, processingMode);
+
+                // Use the filePath the service wrote, or save the response ourselves
+                String nextFilePath = response.getMetadataValue("filePath");
+                if (nextFilePath != null && !nextFilePath.isBlank()) {
+                    currentFilePath = nextFilePath;
+                } else {
+                    Object outputData = response.getProcessedDataString() != null
+                            ? response.getProcessedDataString()
+                            : response.getProcessedData();
+                    currentFilePath = fileHelper.writeOutputFile(step.getService(), outputData);
+                }
+            }
+
+            System.out.println("Step complete: " + step.getService()
+                    + " | output: " + currentFilePath);
+        }
+
+        return currentFilePath;
+    }
+
+    // -------------------------------------------------------------------------
+    // Trigger aggregation-ingest with current filePath in metadata.
+    // Ingest fans out to stream (Kafka) and batch (file) in parallel.
+    // Returns currentFilePath unchanged — batch service produces its own output.
+    // -------------------------------------------------------------------------
+    private String triggerIngest(String filePath,
+                                 Map<String, Object> aggregationConfig,
+                                 String processingMode) throws IOException {
+        List<Map<String, Object>> currentData = fileHelper.readInputFile(filePath);
+
+        Map<String, String> metadata = new HashMap<>();
+        metadata.put("filePath", filePath);
+
+        ServiceRequest ingestRequest = new ServiceRequest(currentData, aggregationConfig, metadata);
+
+        try {
+            switch (processingMode != null ? processingMode : "NORMAL") {
+                case "FLAKY"      -> aggregationIngestClient.ingestFlaky(ingestRequest);
+                case "SLOW"       -> aggregationIngestClient.ingestSlow(ingestRequest);
+                case "BROKEN_URL" -> { return filePath; }
+                default           -> aggregationIngestClient.ingest(ingestRequest);
+            }
+        } catch (Exception e) {
+            System.err.println("Ingest trigger failed: " + e.getMessage());
+        }
+
+        return filePath;
+    }
+
+    // -------------------------------------------------------------------------
+    // Step routing
+    // -------------------------------------------------------------------------
     private ServiceResponse processStepWithMode(PipelineStepConfig step,
                                                 ServiceRequest request,
                                                 String processingMode) {
         return switch (processingMode != null ? processingMode : "NORMAL") {
-            case "FLAKY" -> callFlakyEndpoint(step.getService(), request);
-            case "SLOW" -> callSlowEndpoint(step.getService(), request);
-            case "BROKEN_URL" -> callBrokenUrl(step.getService(), request);
-            default -> callNormalEndpoint(step.getService(), request);
+            case "FLAKY"      -> clientFactory.getClient(step.getService()).processFlaky(request);
+            case "SLOW"       -> clientFactory.getClient(step.getService()).processSlow(request);
+            case "BROKEN_URL" -> nonexistentServiceClient.process(request);
+            default           -> clientFactory.getClient(step.getService()).processNormal(request);
         };
-    }
-
-
-    private ServiceResponse callNormalEndpoint(String serviceName, ServiceRequest request) {
-        return clientFactory.getClient(serviceName).processNormal(request);
-    }
-
-    private ServiceResponse callFlakyEndpoint(String serviceName, ServiceRequest request) {
-        return clientFactory.getClient(serviceName).processFlaky(request);
-    }
-
-    private ServiceResponse callSlowEndpoint(String serviceName, ServiceRequest request) {
-        return clientFactory.getClient(serviceName).processSlow(request);
-    }
-    private ServiceResponse callBrokenUrl(String serviceName, ServiceRequest request) {
-            return nonexistentServiceClient.process(request);
-            //for non-valid path test scenario
-            //return clientFactory.getClient(serviceName).processBlock(request);
-    }
-
-
-    private void savePipelineOutput(PipelineConfig config, Object data) throws IOException {
-        String outputDir = "output";
-        Files.createDirectories(Paths.get(outputDir));
-        String outputFileName = outputDir + "/" + config.getName() +"_"+config.getProcessingMode()+"_"+String.valueOf(Math.random())+ "_output.json";
-        objectMapper.writerWithDefaultPrettyPrinter()
-                .writeValue(new File(outputFileName), data);
-        System.out.println("Pipeline completed: " + config.getName() +
-                ", output saved to " + outputFileName);
     }
 }

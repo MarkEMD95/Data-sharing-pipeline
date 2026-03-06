@@ -4,6 +4,37 @@
 # ============================================================
 
 # ------------------------------------------------------------
+# Shared pipeline volume (hostPath — minikube single-node)
+# All services read/write files through this shared mount
+# ------------------------------------------------------------
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: pipeline-shared-pv
+spec:
+  capacity:
+    storage: 2Gi
+  accessModes:
+    - ReadWriteMany
+  hostPath:
+    path: /tmp/pipeline-shared
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: pipeline-shared-pvc
+  namespace: default
+spec:
+  accessModes:
+    - ReadWriteMany
+  resources:
+    requests:
+      storage: 2Gi
+  storageClassName: ""
+  volumeName: pipeline-shared-pv
+
+# ------------------------------------------------------------
 # Zookeeper
 # ------------------------------------------------------------
 ---
@@ -63,6 +94,10 @@ spec:
       labels:
         app: kafka
     spec:
+      initContainers:
+        - name: wait-for-zookeeper
+          image: busybox
+          command: ['sh', '-c', 'until nc -z zookeeper 2181; do echo waiting for zookeeper; sleep 2; done']
       containers:
         - name: kafka
           image: confluentinc/cp-kafka:7.7.7
@@ -134,7 +169,7 @@ spec:
     spec:
       containers:
         - name: auth-service
-          image: auth-service:latest
+          image: lambda-auth-service:latest
           imagePullPolicy: Never
           ports:
             - containerPort: 8085
@@ -142,7 +177,7 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: auth-service
+  name: lambda-auth-service
 spec:
   selector:
     app: auth-service
@@ -171,13 +206,20 @@ spec:
     spec:
       containers:
         - name: filter-service
-          image: filter-service:latest
+          image: lambda-filter-service:latest
           imagePullPolicy: Never
           ports:
             - containerPort: 8081
           env:
             - name: AUTH_URL
               value: http://auth-service:8085/auth/validate
+          volumeMounts:
+            - name: pipeline-shared
+              mountPath: /tmp/pipeline-shared
+      volumes:
+        - name: pipeline-shared
+          persistentVolumeClaim:
+            claimName: pipeline-shared-pvc
 ---
 apiVersion: v1
 kind: Service
@@ -211,13 +253,20 @@ spec:
     spec:
       containers:
         - name: anonymization-service
-          image: anonymization-service:latest
+          image: lambda-anonymization-service:latest
           imagePullPolicy: Never
           ports:
             - containerPort: 8083
           env:
             - name: AUTH_URL
               value: http://auth-service:8085/auth/validate
+          volumeMounts:
+            - name: pipeline-shared
+              mountPath: /tmp/pipeline-shared
+      volumes:
+        - name: pipeline-shared
+          persistentVolumeClaim:
+            claimName: pipeline-shared-pvc
 ---
 apiVersion: v1
 kind: Service
@@ -251,13 +300,20 @@ spec:
     spec:
       containers:
         - name: formatting-service
-          image: formatting-service:latest
+          image: lambda-formatting-service:latest
           imagePullPolicy: Never
           ports:
             - containerPort: 8084
           env:
             - name: AUTH_URL
               value: http://auth-service:8085/auth/validate
+          volumeMounts:
+            - name: pipeline-shared
+              mountPath: /tmp/pipeline-shared
+      volumes:
+        - name: pipeline-shared
+          persistentVolumeClaim:
+            claimName: pipeline-shared-pvc
 ---
 apiVersion: v1
 kind: Service
@@ -291,19 +347,19 @@ spec:
     spec:
       containers:
         - name: aggregation-serving
-          image: aggregation-serving:latest
+          image: lambda-aggregation-serving:latest
           imagePullPolicy: Never
           ports:
             - containerPort: 8082
           env:
             - name: SPRING_KAFKA_BOOTSTRAP_SERVERS
-              value: kafka:9092
+              value: kafka-broker:9092
             - name: AGGREGATION_KAFKA_TOPIC
               value: aggregation-events
             - name: SERVICE_STREAM_URL
               value: http://aggregation-stream:8086
             - name: SERVICE_BATCH_URL
-              value: http://aggregation-stream:8086
+              value: http://aggregation-batch:8087
 ---
 apiVersion: v1
 kind: Service
@@ -337,15 +393,24 @@ spec:
     spec:
       containers:
         - name: aggregation-ingest
-          image: aggregation-ingest:latest
+          image: lambda-aggregation-ingest:latest
           imagePullPolicy: Never
           ports:
             - containerPort: 8088
           env:
             - name: SPRING_KAFKA_BOOTSTRAP_SERVERS
-              value: kafka:9092
+              value: kafka-broker:9092
             - name: AGGREGATION_KAFKA_TOPIC
               value: aggregation-events
+            - name: SERVICE_AGGREGATION_BATCH_URL
+              value: http://aggregation-batch:8087
+          volumeMounts:
+            - name: pipeline-shared
+              mountPath: /tmp/pipeline-shared
+      volumes:
+        - name: pipeline-shared
+          persistentVolumeClaim:
+            claimName: pipeline-shared-pvc
 ---
 apiVersion: v1
 kind: Service
@@ -379,10 +444,17 @@ spec:
     spec:
       containers:
         - name: aggregation-batch
-          image: aggregation-batch:latest
+          image: lambda-aggregation-batch:latest
           imagePullPolicy: Never
           ports:
             - containerPort: 8087
+          volumeMounts:
+            - name: pipeline-shared
+              mountPath: /tmp/pipeline-shared
+      volumes:
+        - name: pipeline-shared
+          persistentVolumeClaim:
+            claimName: pipeline-shared-pvc
 ---
 apiVersion: v1
 kind: Service
@@ -416,13 +488,13 @@ spec:
     spec:
       containers:
         - name: aggregation-stream
-          image: aggregation-stream:latest
+          image: lambda-aggregation-stream:latest
           imagePullPolicy: Never
           ports:
             - containerPort: 8086
           env:
             - name: SPRING_KAFKA_BOOTSTRAP_SERVERS
-              value: kafka:9092
+              value: kafka-broker:9092
             - name: AGGREGATION_KAFKA_TOPIC
               value: aggregation-events
             - name: BATCH_RECOMPUTE_MS
@@ -460,7 +532,7 @@ spec:
     spec:
       containers:
         - name: data-product-service
-          image: data-product-service:latest
+          image: lambda-data-product-service:latest
           imagePullPolicy: Never
           ports:
             - containerPort: 8089
@@ -500,7 +572,7 @@ spec:
     spec:
       containers:
         - name: coordinator
-          image: coordinator:latest
+          image: lambda-coordinator:latest
           imagePullPolicy: Never
           ports:
             - containerPort: 8080
@@ -519,6 +591,15 @@ spec:
               value: http://aggregation-ingest:8088
             - name: SERVICE_AGGREGATION_SERVING_URL
               value: http://aggregation-serving:8082
+            - name: SERVICE_AGGREGATION_BATCH_URL
+              value: http://aggregation-batch:8087
+          volumeMounts:
+            - name: pipeline-shared
+              mountPath: /tmp/pipeline-shared
+      volumes:
+        - name: pipeline-shared
+          persistentVolumeClaim:
+            claimName: pipeline-shared-pvc
 ---
 apiVersion: v1
 kind: Service

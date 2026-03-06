@@ -6,6 +6,7 @@ import java.util.Map;
 public class ServiceResponse {
     private List<Map<String, Object>> processedData;
     private String processedDataString;
+    private Map<String, String> metadata;
 
 
     // Constructors
@@ -35,4 +36,11 @@ public class ServiceResponse {
     public void setProcessedDataString(String processedDataString) {
         this.processedDataString = processedDataString;
     }
+
+    public Map<String, String> getMetadata() { return metadata; }
+    public void setMetadata(Map<String, String> metadata) { this.metadata = metadata; }
+
+    public String getMetadataValue(String key) {
+        return metadata != null ? metadata.get(key) : null;
+}
 }
