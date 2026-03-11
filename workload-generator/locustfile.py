@@ -3,7 +3,7 @@ import random
 from datetime import datetime
 
 class PipelineLoadTest(HttpUser):
-    host = "http://localhost:8080"
+    host = "http://127.0.0.1:54508"
     wait_time = between(1, 3)
 
     # Test modes and paths
