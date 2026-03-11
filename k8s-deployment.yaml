@@ -134,7 +134,7 @@ spec:
     spec:
       containers:
         - name: auth-service
-          image: auth-service:latest
+          image: kappa-auth-service:latest
           imagePullPolicy: Never
           ports:
             - containerPort: 8085
@@ -171,7 +171,7 @@ spec:
     spec:
       containers:
         - name: filter-service
-          image: filter-service:latest
+          image: kappa-filter-service:latest
           imagePullPolicy: Never
           ports:
             - containerPort: 8081
@@ -211,7 +211,7 @@ spec:
     spec:
       containers:
         - name: anonymization-service
-          image: anonymization-service:latest
+          image: kappa-anonymization-service:latest
           imagePullPolicy: Never
           ports:
             - containerPort: 8083
@@ -251,7 +251,7 @@ spec:
     spec:
       containers:
         - name: formatting-service
-          image: formatting-service:latest
+          image: kappa-formatting-service:latest
           imagePullPolicy: Never
           ports:
             - containerPort: 8084
@@ -291,7 +291,7 @@ spec:
     spec:
       containers:
         - name: aggregation-serving
-          image: aggregation-serving:latest
+          image: kappa-aggregation-serving:latest
           imagePullPolicy: Never
           ports:
             - containerPort: 8082
@@ -337,7 +337,7 @@ spec:
     spec:
       containers:
         - name: aggregation-ingest
-          image: aggregation-ingest:latest
+          image: kappa-aggregation-ingest:latest
           imagePullPolicy: Never
           ports:
             - containerPort: 8088
@@ -379,7 +379,7 @@ spec:
     spec:
       containers:
         - name: aggregation-stream
-          image: aggregation-stream:latest
+          image: kappa-aggregation-stream:latest
           imagePullPolicy: Never
           ports:
             - containerPort: 8086
@@ -423,7 +423,7 @@ spec:
     spec:
       containers:
         - name: data-product-service
-          image: data-product-service:latest
+          image: kappa-data-product-service:latest
           imagePullPolicy: Never
           ports:
             - containerPort: 8089
@@ -463,7 +463,7 @@ spec:
     spec:
       containers:
         - name: coordinator
-          image: coordinator:latest
+          image: kappa-coordinator:latest
           imagePullPolicy: Never
           ports:
             - containerPort: 8080
